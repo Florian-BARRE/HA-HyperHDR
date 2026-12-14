@@ -13,6 +13,8 @@ CONF_PERFORMANCE: Final = "performance"
 CONF_STREAM_FPS: Final = "stream_fps"
 CONF_LED_INTERVAL: Final = "led_interval"
 CONF_USE_SSL: Final = "use_ssl"
+#: SHA-256 of the certificate the user accepted (none: it is checked as a public one).
+CONF_SSL_FINGERPRINT: Final = "ssl_fingerprint"
 #: Names of the devices: "<prefix>-hub" and "<prefix>-<strip>" (options).
 CONF_NAME_PREFIX: Final = "name_prefix"
 #: Clean power off and restart of HyperHDR's machine, over SSH (options).
@@ -29,6 +31,8 @@ DEFAULT_STREAM_FPS: Final = 10
 DEFAULT_LED_INTERVAL: Final = 200
 #: HyperHDR's own default admin password, tried when none is given.
 DEFAULT_PASSWORD: Final = "hyperhdr"
+#: Repair raised while the server still has that password (one per entry).
+ISSUE_DEFAULT_PASSWORD: Final = "default_password"
 #: Oldest HyperHDR version supported.
 MIN_VERSION: Final = (21, 0)
 

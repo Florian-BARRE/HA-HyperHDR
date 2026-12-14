@@ -30,7 +30,7 @@ async def test_user_flow(hass: HomeAssistant) -> None:
     assert result["title"] == "HyperHDR pi"
     # The password given is kept, never a token (HyperHDR makes a new one at each start).
     assert result["data"] == {CONF_HOST: "192.168.1.20", CONF_PORT: 8090, CONF_PASSWORD: "secret"}
-    validate.assert_called_once_with(hass, "192.168.1.20", 8090, "secret")
+    validate.assert_called_once_with(hass, "192.168.1.20", 8090, "secret", False)
 
 
 async def test_user_flow_errors(hass: HomeAssistant) -> None:

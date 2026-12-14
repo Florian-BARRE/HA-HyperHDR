@@ -28,6 +28,7 @@ from .api import (
     HyperHDRAuthError,
     HyperHDRClient,
     HyperHDRError,
+    ssl_mode,
 )
 from .const import (
     CONF_LED_INTERVAL,
@@ -38,6 +39,7 @@ from .const import (
     CONF_SSH_PASSWORD,
     CONF_SSH_PORT,
     CONF_SSH_USERNAME,
+    CONF_SSL_FINGERPRINT,
     CONF_STREAM_FPS,
     CONF_USE_SSL,
     DEFAULT_LED_INTERVAL,
@@ -109,7 +111,7 @@ class InstanceConnection:
             session=hub.session,
             password=hub.password,
             instance=index,
-            ssl=hub.use_ssl,
+            ssl=ssl_mode(hub.use_ssl, hub.entry.data.get(CONF_SSL_FINGERPRINT)),
         )
         self.coordinator: DataUpdateCoordinator[InstanceState] = DataUpdateCoordinator(
             hub.hass,
@@ -284,7 +286,7 @@ class HyperHDRHub:
         #: a password of its own: there, a refusal asks for it once.
         self.password_optional = not given and not entry.data.get(CONF_LEGACY_TOKEN)
         self.use_ssl: bool = entry.data.get(CONF_USE_SSL, False)
-        self.session = async_get_clientsession(hass, verify_ssl=False)
+        self.session = async_get_clientsession(hass)
         self.server = ServerState()
         self.server_coordinator: DataUpdateCoordinator[ServerState] = DataUpdateCoordinator(
             hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} {self.host} server"

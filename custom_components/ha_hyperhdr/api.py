@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import itertools
 import json
 import logging
+import ssl as ssl_module
 from collections.abc import Callable
 from typing import Any
 
@@ -24,6 +26,9 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_PORT = 8090
 DEFAULT_TIMEOUT = 10.0
+
+#: How to connect: plain, checked as a public certificate, or one certificate only.
+type SSLMode = bool | aiohttp.Fingerprint
 
 #: Subscriptions that keep an instance's state up to date.
 STATE_SUBSCRIPTIONS = [
@@ -51,6 +56,10 @@ class HyperHDRConnectionError(HyperHDRError):
     """The server cannot be reached, or the connection dropped."""
 
 
+class HyperHDRCertificateError(HyperHDRConnectionError):
+    """The server's certificate is neither trusted nor the one accepted."""
+
+
 class HyperHDRAuthError(HyperHDRError):
     """The password is refused."""
 
@@ -68,6 +77,37 @@ class HyperHDRCommandError(HyperHDRError):
         self.error = error
 
 
+def ssl_mode(use_ssl: bool, fingerprint: str | None) -> SSLMode:
+    if not use_ssl:
+        return False
+    return aiohttp.Fingerprint(bytes.fromhex(fingerprint)) if fingerprint else True
+
+
+async def certificate_fingerprint(host: str, port: int) -> str:
+    """SHA-256 of the certificate the server shows; nothing is sent to it."""
+    context = ssl_module.SSLContext(ssl_module.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl_module.CERT_NONE
+    try:
+        async with asyncio.timeout(DEFAULT_TIMEOUT):
+            _, writer = await asyncio.open_connection(host, port, ssl=context)
+    except (OSError, TimeoutError) as err:
+        raise HyperHDRConnectionError(f"Cannot read the certificate of {host}:{port}: {err}") from err
+    try:
+        certificate = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
+    finally:
+        writer.close()
+        try:
+            async with asyncio.timeout(2):
+                await writer.wait_closed()
+        except (OSError, TimeoutError):
+            # The server does not answer the goodbye: no timer left behind.
+            writer.transport.abort()
+    if not certificate:
+        raise HyperHDRConnectionError(f"{host}:{port} has no certificate")
+    return hashlib.sha256(certificate).hexdigest()
+
+
 class HyperHDRClient:
     """A WebSocket connection to one HyperHDR server, bound to one instance."""
 
@@ -79,7 +119,7 @@ class HyperHDRClient:
         session: aiohttp.ClientSession,
         password: str | None = None,
         instance: int = 0,
-        ssl: bool = False,
+        ssl: SSLMode = False,
     ) -> None:
         self.host = host
         self.port = port
@@ -102,7 +142,7 @@ class HyperHDRClient:
 
     @property
     def url(self) -> str:
-        return f"{'wss' if self._ssl else 'ws'}://{self.host}:{self.port}/"
+        return f"{'ws' if self._ssl is False else 'wss'}://{self.host}:{self.port}/"
 
     @property
     def connected(self) -> bool:
@@ -114,8 +154,14 @@ class HyperHDRClient:
         """Opens the connection, logs in with the password if any, selects the instance."""
         try:
             self._ws = await self._session.ws_connect(
-                self.url, heartbeat=30, max_msg_size=0, timeout=aiohttp.ClientWSTimeout(ws_close=5)
+                self.url,
+                heartbeat=30,
+                max_msg_size=0,
+                timeout=aiohttp.ClientWSTimeout(ws_close=5),
+                ssl=self._ssl,
             )
+        except (aiohttp.ClientConnectorCertificateError, aiohttp.ServerFingerprintMismatch) as err:
+            raise HyperHDRCertificateError(f"The certificate of {self.host}:{self.port} is not trusted") from err
         except (aiohttp.ClientError, OSError, TimeoutError) as err:
             raise HyperHDRConnectionError(f"Cannot connect to {self.url}: {err}") from err
         self._reader = asyncio.create_task(self._read(), name=f"hyperhdr-{self.host}-{self.instance}")

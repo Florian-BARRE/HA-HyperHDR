@@ -61,6 +61,16 @@ not kept: HyperHDR makes a new one each time it starts, so a token would stop
 working after every restart of the machine. A refused default password is not
 sent again (HyperHDR blocks every login after 10 refused ones); a refused
 password of yours asks for the new one (reauthentication).
+While HyperHDR still accepts its default password, a repair suggests changing it.
+
+**Encrypted connection (SSL).** Off by default: the admin password then crosses
+your network unencrypted. To encrypt it, turn SSL on when adding or
+reconfiguring the integration, with HyperHDR's SSL port (8092 by default). A
+certificate no authority vouches for is shown to you once, then only that one is
+accepted; if it changes, reconfigure the integration. HyperHDR's built-in
+certificate is the same in every copy of HyperHDR: it protects from someone
+listening, not from someone posing as your server. Give HyperHDR a certificate
+of your own for that.
 
 **Turning the machine off.** Nothing to do: the integration reconnects by
 itself when HyperHDR comes back, as often as needed.

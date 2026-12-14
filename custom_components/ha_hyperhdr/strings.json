@@ -8,11 +8,13 @@
         "data": {
           "host": "Host",
           "port": "Port",
+          "use_ssl": "Encrypted connection (SSL)",
           "password": "Admin password"
         },
         "data_description": {
           "host": "IP address or name of the machine running HyperHDR",
           "port": "Web server port (8090 by default)",
+          "use_ssl": "Uses HyperHDR's SSL port, 8092 by default. Without it, the password crosses your network unencrypted",
           "password": "Optional: leave empty to try HyperHDR's default"
         }
       },
@@ -38,11 +40,20 @@
         "data": {
           "host": "Host",
           "port": "Port",
+          "use_ssl": "Encrypted connection (SSL)",
           "password": "Admin password"
+        },
+        "data_description": {
+          "use_ssl": "Uses HyperHDR's SSL port, 8092 by default. Without it, the password crosses your network unencrypted"
         }
+      },
+      "certificate": {
+        "title": "Certificate of HyperHDR",
+        "description": "No authority vouches for the certificate of {host}, which is usual for HyperHDR. Its SHA-256 fingerprint:\n\n`{fingerprint}`\n\nSubmit to accept it: only this certificate will be accepted from then on.\n\nHyperHDR's built-in certificate is the same in every copy of HyperHDR. It hides the password from someone listening on the network, not from someone posing as your server: for that, give HyperHDR a certificate of your own."
       }
     },
     "error": {
+      "certificate": "The server's certificate is not the one accepted: reconfigure the integration to check it",
       "cannot_connect": "Cannot connect to HyperHDR",
       "invalid_auth": "Wrong password",
       "auth_required": "This HyperHDR asks for authentication: enter its admin password",
@@ -356,6 +367,12 @@
     },
     "admin_required": {
       "message": "This needs HyperHDR's admin password (reconfigure the integration)"
+    }
+  },
+  "issues": {
+    "default_password": {
+      "title": "{name} still has HyperHDR's default password",
+      "description": "HyperHDR at {host} accepts its default admin password, which is public: anyone on your network can change its settings and read what they hold. Change it in HyperHDR's web interface, then reconfigure the integration with the new one."
     }
   },
   "services": {

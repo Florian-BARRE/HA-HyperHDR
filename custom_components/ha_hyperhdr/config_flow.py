@@ -9,7 +9,13 @@ from typing import Any
 from urllib.parse import urlparse
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
@@ -25,7 +31,17 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.service_info.ssdp import SsdpServiceInfo
 
-from .api import DEFAULT_PORT, HyperHDRAuthError, HyperHDRClient, HyperHDRCommandError, HyperHDRError
+from .api import (
+    DEFAULT_PORT,
+    HyperHDRAuthError,
+    HyperHDRCertificateError,
+    HyperHDRClient,
+    HyperHDRCommandError,
+    HyperHDRError,
+    SSLMode,
+    certificate_fingerprint,
+    ssl_mode,
+)
 from .const import (
     CONF_LED_INTERVAL,
     CONF_NAME_PREFIX,
@@ -35,7 +51,9 @@ from .const import (
     CONF_SSH_PASSWORD,
     CONF_SSH_PORT,
     CONF_SSH_USERNAME,
+    CONF_SSL_FINGERPRINT,
     CONF_STREAM_FPS,
+    CONF_USE_SSL,
     DEFAULT_LED_INTERVAL,
     DEFAULT_PASSWORD,
     DEFAULT_PRIORITY,
@@ -57,6 +75,10 @@ class CannotConnect(Exception):
     pass
 
 
+class UntrustedCertificate(CannotConnect):
+    pass
+
+
 class InvalidAuth(Exception):
     pass
 
@@ -75,11 +97,15 @@ def _version(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", text)[:3]) or (0,)
 
 
-async def validate(hass: HomeAssistant, host: str, port: int, password: str | None) -> dict[str, Any]:
+async def validate(
+    hass: HomeAssistant, host: str, port: int, password: str | None, ssl: SSLMode = False
+) -> dict[str, Any]:
     """Connects, logs in, checks the version. Returns id, version, hostname, admin."""
-    client = HyperHDRClient(host, port, session=async_get_clientsession(hass, verify_ssl=False))
+    client = HyperHDRClient(host, port, session=async_get_clientsession(hass), ssl=ssl)
     try:
         await client.connect()
+    except HyperHDRCertificateError as err:
+        raise UntrustedCertificate from err
     except HyperHDRError as err:
         raise CannotConnect from err
     try:
@@ -117,15 +143,24 @@ class HyperHDRConfigFlow(ConfigFlow, domain=DOMAIN):
         self._host: str | None = None
         self._port: int = DEFAULT_PORT
         self._name: str | None = None
+        #: A form waiting for its server's certificate to be accepted.
+        self._waiting: dict[str, Any] = {}
+        self._server: tuple[str, int] | None = None
+        self._fingerprint: str | None = None
+        self._accepted: str | None = None
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: Any) -> HyperHDROptionsFlow:
         return HyperHDROptionsFlow()
 
-    async def _check(self, host: str, port: int, password: str | None, errors: dict[str, str]) -> dict[str, Any] | None:
+    async def _check(
+        self, host: str, port: int, password: str | None, errors: dict[str, str], ssl: SSLMode = False
+    ) -> dict[str, Any] | None:
         try:
-            return await validate(self.hass, host, port, password or None)
+            return await validate(self.hass, host, port, password or None, ssl)
+        except UntrustedCertificate:
+            errors["base"] = "certificate"
         except CannotConnect:
             errors["base"] = "cannot_connect"
         except InvalidAuth:
@@ -139,33 +174,90 @@ class HyperHDRConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = "unknown"
         return None
 
-    def _data(self, host: str, port: int, password: str | None) -> dict[str, Any]:
+    async def _check_input(
+        self, user_input: dict[str, Any], errors: dict[str, str], known: Mapping[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """Checks the address of a form; returns the server and the data to connect to it."""
+        host = user_input[CONF_HOST].strip()
+        port = int(user_input[CONF_PORT])
+        use_ssl = bool(user_input.get(CONF_USE_SSL))
+        fingerprint = None
+        if use_ssl:
+            if self._server == (host, port):
+                fingerprint = self._accepted
+            elif known and (known[CONF_HOST], known[CONF_PORT]) == (host, port):
+                fingerprint = known.get(CONF_SSL_FINGERPRINT)
+        connection = self._data(host, port, None, use_ssl, fingerprint)
+        result = await self._check(host, port, user_input.get(CONF_PASSWORD), errors, ssl_mode(use_ssl, fingerprint))
+        if errors.get("base") == "certificate":
+            try:
+                self._fingerprint = await certificate_fingerprint(host, port)
+            except HyperHDRError:
+                errors["base"] = "cannot_connect"
+            else:
+                self._server, self._accepted, self._waiting = (host, port), None, user_input
+        return result, connection
+
+    async def async_step_certificate(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """A certificate no authority vouches for: the user compares it and accepts it."""
+        assert self._server is not None and self._fingerprint is not None
+        if user_input is not None:
+            self._accepted = self._fingerprint
+            if self.source == SOURCE_RECONFIGURE:
+                return await self.async_step_reconfigure(self._waiting)
+            return await self.async_step_user(self._waiting)
+        pairs = [self._fingerprint[index : index + 2].upper() for index in range(0, len(self._fingerprint), 2)]
+        return self.async_show_form(
+            step_id="certificate",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "host": f"{self._server[0]}:{self._server[1]}",
+                "fingerprint": ":".join(pairs),
+            },
+        )
+
+    def _discovered(self, entry: ConfigEntry | None, host: str, port: int) -> dict[str, Any]:
+        """New address of a known server, found on the network, which only tells its plain port."""
+        if entry is None or not entry.data.get(CONF_USE_SSL):
+            return {CONF_HOST: host, CONF_PORT: port}
+        # A public certificate goes with its host name: that one stays.
+        return {CONF_HOST: host} if entry.data.get(CONF_SSL_FINGERPRINT) else {}
+
+    def _data(
+        self, host: str, port: int, password: str | None, use_ssl: bool = False, fingerprint: str | None = None
+    ) -> dict[str, Any]:
         """The password is kept only when one was given: HyperHDR's token for
         it changes each time HyperHDR starts, the password does not."""
         data: dict[str, Any] = {CONF_HOST: host, CONF_PORT: port}
         if password:
             data[CONF_PASSWORD] = password
+        if use_ssl:
+            data[CONF_USE_SSL] = True
+            if fingerprint:
+                data[CONF_SSL_FINGERPRINT] = fingerprint
         return data
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            host = user_input[CONF_HOST].strip()
-            port = int(user_input[CONF_PORT])
-            result = await self._check(host, port, user_input.get(CONF_PASSWORD), errors)
+            result, connection = await self._check_input(user_input, errors)
+            if errors.get("base") == "certificate":
+                return await self.async_step_certificate()
             if result:
                 await self.async_set_unique_id(result["id"])
-                self._abort_if_unique_id_configured(updates={CONF_HOST: host, CONF_PORT: port})
-                return self.async_create_entry(
-                    title=f"HyperHDR {result['hostname']}",
-                    data=self._data(host, port, user_input.get(CONF_PASSWORD)),
+                self._abort_if_unique_id_configured(
+                    updates={CONF_USE_SSL: False, CONF_SSL_FINGERPRINT: None, **connection}
                 )
+                if password := user_input.get(CONF_PASSWORD):
+                    connection[CONF_PASSWORD] = password
+                return self.async_create_entry(title=f"HyperHDR {result['hostname']}", data=connection)
         schema = vol.Schema(
             {
                 vol.Required(CONF_HOST, default=(user_input or {}).get(CONF_HOST, "")): str,
                 vol.Required(CONF_PORT, default=(user_input or {}).get(CONF_PORT, DEFAULT_PORT)): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=65535)
                 ),
+                vol.Required(CONF_USE_SSL, default=(user_input or {}).get(CONF_USE_SSL, False)): BooleanSelector(),
                 vol.Optional(CONF_PASSWORD): PASSWORD,
             }
         )
@@ -179,8 +271,8 @@ class HyperHDRConfigFlow(ConfigFlow, domain=DOMAIN):
         self._port = location.port or DEFAULT_PORT
         unique = discovery_info.ssdp_usn.split("::")[0].removeprefix("uuid:") if discovery_info.ssdp_usn else None
         if unique:
-            await self.async_set_unique_id(unique)
-            self._abort_if_unique_id_configured(updates={CONF_HOST: self._host, CONF_PORT: self._port})
+            known = await self.async_set_unique_id(unique)
+            self._abort_if_unique_id_configured(updates=self._discovered(known, self._host, self._port))
         self._name = discovery_info.upnp.get("friendlyName") or self._host
         self.context["title_placeholders"] = {"name": self._name}
         return await self.async_step_discovery_confirm()
@@ -191,8 +283,8 @@ class HyperHDRConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             result = await self._check(self._host, self._port, user_input.get(CONF_PASSWORD), errors)
             if result:
-                await self.async_set_unique_id(result["id"], raise_on_progress=False)
-                self._abort_if_unique_id_configured(updates={CONF_HOST: self._host, CONF_PORT: self._port})
+                known = await self.async_set_unique_id(result["id"], raise_on_progress=False)
+                self._abort_if_unique_id_configured(updates=self._discovered(known, self._host, self._port))
                 return self.async_create_entry(
                     title=f"HyperHDR {result['hostname']}",
                     data=self._data(self._host, self._port, user_input.get(CONF_PASSWORD)),
@@ -211,13 +303,14 @@ class HyperHDRConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         entry = self._get_reauth_entry()
         if user_input is not None:
-            result = await self._check(
-                entry.data[CONF_HOST], entry.data[CONF_PORT], user_input.get(CONF_PASSWORD), errors
-            )
+            host, port = entry.data[CONF_HOST], entry.data[CONF_PORT]
+            use_ssl = bool(entry.data.get(CONF_USE_SSL))
+            fingerprint = entry.data.get(CONF_SSL_FINGERPRINT)
+            password = user_input.get(CONF_PASSWORD)
+            result = await self._check(host, port, password, errors, ssl_mode(use_ssl, fingerprint))
             if result:
                 return self.async_update_reload_and_abort(
-                    entry,
-                    data=self._data(entry.data[CONF_HOST], entry.data[CONF_PORT], user_input.get(CONF_PASSWORD)),
+                    entry, data=self._data(host, port, password, use_ssl, fingerprint)
                 )
         return self.async_show_form(
             step_id="reauth_confirm",
@@ -230,20 +323,22 @@ class HyperHDRConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         entry = self._get_reconfigure_entry()
         if user_input is not None:
-            host = user_input[CONF_HOST].strip()
-            port = int(user_input[CONF_PORT])
-            result = await self._check(host, port, user_input.get(CONF_PASSWORD), errors)
+            result, connection = await self._check_input(user_input, errors, entry.data)
+            if errors.get("base") == "certificate":
+                return await self.async_step_certificate()
             if result:
                 await self.async_set_unique_id(result["id"])
                 self._abort_if_unique_id_mismatch(reason="wrong_server")
-                password = user_input.get(CONF_PASSWORD) or entry.data.get(CONF_PASSWORD)
-                return self.async_update_reload_and_abort(entry, data=self._data(host, port, password))
+                if password := user_input.get(CONF_PASSWORD) or entry.data.get(CONF_PASSWORD):
+                    connection[CONF_PASSWORD] = password
+                return self.async_update_reload_and_abort(entry, data=connection)
         schema = vol.Schema(
             {
                 vol.Required(CONF_HOST, default=entry.data[CONF_HOST]): str,
                 vol.Required(CONF_PORT, default=entry.data[CONF_PORT]): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=65535)
                 ),
+                vol.Required(CONF_USE_SSL, default=bool(entry.data.get(CONF_USE_SSL))): BooleanSelector(),
                 vol.Optional(CONF_PASSWORD): PASSWORD,
             }
         )

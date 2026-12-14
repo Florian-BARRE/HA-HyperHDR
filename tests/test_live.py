@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -70,6 +71,8 @@ async def test_setup_and_entities(hass: HomeAssistant) -> None:
     assert hass.states.get(by_domain["light"][0]).state in ("on", "off")
     connected = [eid for eid in by_domain["binary_sensor"] if eid.endswith("connected")]
     assert hass.states.get(connected[0]).state == "on"
+    # The test server keeps HyperHDR's default password.
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"default_password_{entry.entry_id}")
 
 
 async def test_components_and_settings_round_trip(hass: HomeAssistant) -> None:
@@ -360,6 +363,7 @@ async def test_server_with_its_own_password(hass: HomeAssistant) -> None:
         assert entry.state is ConfigEntryState.LOADED
         assert not hub.admin
         assert hub.password is None
+        assert not ir.async_get(hass).async_get_issue(DOMAIN, f"default_password_{entry.entry_id}")
         assert all(connection.client.password is None for connection in hub.instances.values())
         assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
         await hass.config_entries.async_unload(entry.entry_id)

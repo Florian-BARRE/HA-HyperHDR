@@ -11,9 +11,10 @@ from homeassistant.const import CONF_TOKEN, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_LEGACY_TOKEN, DOMAIN
+from .const import CONF_LEGACY_TOKEN, DEFAULT_PASSWORD, DOMAIN, ISSUE_DEFAULT_PASSWORD
 from .entity import server_device
 from .hub import HyperHDRConfigEntry, HyperHDRHub
 from .naming import async_apply_names
@@ -53,7 +54,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: HyperHDRConfigEntry) -> 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # The entities are registered: new names, then their entity ids.
     await async_apply_names(hass, entry)
+    _check_default_password(hass, entry)
     return True
+
+
+def _check_default_password(hass: HomeAssistant, entry: HyperHDRConfigEntry) -> None:
+    """A repair while HyperHDR accepts its default password; gone once it is changed."""
+    hub = entry.runtime_data
+    issue_id = f"{ISSUE_DEFAULT_PASSWORD}_{entry.entry_id}"
+    if not (hub.admin and hub.password == DEFAULT_PASSWORD):
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_DEFAULT_PASSWORD,
+        translation_placeholders={"name": entry.title, "host": hub.host},
+    )
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HyperHDRConfigEntry) -> None:
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_DEFAULT_PASSWORD}_{entry.entry_id}")
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: HyperHDRConfigEntry) -> bool:

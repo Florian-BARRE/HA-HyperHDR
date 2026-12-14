@@ -8,11 +8,13 @@
         "data": {
           "host": "Hôte",
           "port": "Port",
+          "use_ssl": "Connexion chiffrée (SSL)",
           "password": "Mot de passe admin"
         },
         "data_description": {
           "host": "Adresse IP ou nom de la machine qui fait tourner HyperHDR",
           "port": "Port du serveur web (8090 par défaut)",
+          "use_ssl": "Utilise le port SSL d’HyperHDR, 8092 par défaut. Sans cela, le mot de passe traverse ton réseau en clair",
           "password": "Optionnel : vide, le mot de passe par défaut d’HyperHDR est essayé"
         }
       },
@@ -38,11 +40,20 @@
         "data": {
           "host": "Hôte",
           "port": "Port",
+          "use_ssl": "Connexion chiffrée (SSL)",
           "password": "Mot de passe admin"
+        },
+        "data_description": {
+          "use_ssl": "Utilise le port SSL d’HyperHDR, 8092 par défaut. Sans cela, le mot de passe traverse ton réseau en clair"
         }
+      },
+      "certificate": {
+        "title": "Certificat d’HyperHDR",
+        "description": "Aucune autorité ne garantit le certificat de {host}, ce qui est habituel avec HyperHDR. Son empreinte SHA-256 :\n\n`{fingerprint}`\n\nValide pour l’accepter : seul ce certificat sera accepté ensuite.\n\nLe certificat intégré d’HyperHDR est le même dans toutes ses copies. Il cache le mot de passe à qui écoute le réseau, pas à qui se fait passer pour ton serveur : pour cela, donne à HyperHDR ton propre certificat."
       }
     },
     "error": {
+      "certificate": "Le certificat du serveur n’est pas celui accepté : reconfigure l’intégration pour le vérifier",
       "cannot_connect": "Impossible de joindre HyperHDR",
       "invalid_auth": "Mot de passe incorrect",
       "auth_required": "Ce HyperHDR demande une authentification : saisis son mot de passe admin",
@@ -356,6 +367,12 @@
     },
     "admin_required": {
       "message": "Il faut le mot de passe admin d’HyperHDR (reconfigure l’intégration)"
+    }
+  },
+  "issues": {
+    "default_password": {
+      "title": "{name} a encore le mot de passe par défaut d’HyperHDR",
+      "description": "HyperHDR sur {host} accepte son mot de passe admin par défaut, qui est public : n’importe qui sur ton réseau peut changer ses réglages et lire ce qu’ils contiennent. Change-le dans l’interface web d’HyperHDR, puis reconfigure l’intégration avec le nouveau."
     }
   },
   "services": {

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A repair while HyperHDR still accepts its default admin password.
+- Encrypted connection to HyperHDR (SSL), when adding or reconfiguring the
+  integration. Its certificate is checked, or accepted once by its fingerprint.
+
 ## [0.1.0] - 2026-10-21
 
 First release, after seven betas tested against a real HyperHDR 22 and a
