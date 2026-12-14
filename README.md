@@ -62,6 +62,10 @@ working after every restart of the machine. A refused default password is not
 sent again (HyperHDR blocks every login after 10 refused ones); a refused
 password of yours asks for the new one (reauthentication).
 
+**New address.** When HyperHDR is found at another address while it is not
+reachable at the known one, Home Assistant asks you before using it: its password
+is sent there.
+
 **Turning the machine off.** Nothing to do: the integration reconnects by
 itself when HyperHDR comes back, as often as needed.
 
@@ -72,14 +76,15 @@ it over SSH, with nothing to install on the machine:
 1. SSH turned on: in Raspberry Pi Imager, _Services_ tab, "Enable SSH" with
    password authentication (or `sudo raspi-config` → Interface options → SSH).
 2. In the integration's options, _Power off and restart (SSH)_: the user and
-   password set in Imager. Saving checks them, with a harmless `sudo true`, and
-   learns the machine's SSH key.
+   password set in Imager. Saving shows the machine's SSH key to accept, then
+   checks them with a harmless `sudo true`.
 
 Two buttons then appear on the server device, **Power off** and **Restart**:
 they run `sudo systemctl poweroff` (or `reboot`). The password is also handed
 to sudo, so it works whether sudo asks for it or not (Raspberry Pi OS's first
 user does not). The machine's SSH key is checked at each use; after
-reinstalling the machine, save the SSH options again.
+reinstalling the machine, enter the SSH password again in the options and accept
+its new key.
 
 An ESPHome device that presses **Power off** itself (an Ambilight box cutting
 the Pi's power after it shut down, say) needs "Allow the device to perform
@@ -184,6 +189,10 @@ data:
     smoothing:
       time_ms: 200
 ```
+
+`get_config`, `set_config` and `backup` are for Home Assistant's administrators:
+HyperHDR's configuration holds credentials (MQTT, LED devices). Automations can
+use them too.
 
 ## Options
 

@@ -26,6 +26,10 @@
           "password": "Optionnel : vide, le mot de passe par défaut d’HyperHDR est essayé"
         }
       },
+      "moved": {
+        "title": "Nouvelle adresse d’HyperHDR",
+        "description": "{name} est injoignable sur {old}, et un serveur avec son identité a été trouvé sur {new}.\n\nNe valide que si ton HyperHDR a vraiment changé d’adresse : son mot de passe admin y sera envoyé."
+      },
       "reauth_confirm": {
         "title": "Mot de passe HyperHDR",
         "description": "HyperHDR sur {host} refuse les identifiants enregistrés (le mot de passe a changé ?).",
@@ -53,6 +57,7 @@
       "already_configured": "Ce HyperHDR est déjà configuré",
       "reauth_successful": "Identifiants mis à jour",
       "reconfigure_successful": "HyperHDR mis à jour",
+      "address_updated": "Adresse mise à jour",
       "wrong_server": "C’est un autre serveur HyperHDR",
       "cannot_connect": "Impossible de joindre HyperHDR"
     }
@@ -91,6 +96,14 @@
             }
           }
         }
+      },
+      "ssh_key": {
+        "title": "Clé SSH de la machine",
+        "description": "{host} présente cette clé SSH :\n\n`{fingerprint}`\n\nPour être sûr que c’est ta machine, compare-la à ce que `ssh-keygen -lf` y affiche pour les clés publiques de /etc/ssh (ssh_host_…_key.pub). Valide pour l’accepter : le mot de passe n’est envoyé qu’ensuite, et seulement à la machine qui a cette clé."
+      },
+      "ssh_key_changed": {
+        "title": "La clé SSH de la machine a changé",
+        "description": "{host} ne présente plus la clé SSH acceptée auparavant. Sa clé est maintenant :\n\n`{fingerprint}`\n\nC’est normal après une réinstallation de la machine. Sinon, une autre machine se fait peut-être passer pour la tienne : ne valide pas. Valider lui envoie le mot de passe."
       }
     },
     "error": {
@@ -337,7 +350,7 @@
       "message": "sudo a refusé : {error}"
     },
     "ssh_host_key": {
-      "message": "La clé SSH de la machine a changé (réinstallée ?) : enregistre de nouveau les options SSH. {error}"
+      "message": "La clé SSH de la machine a changé ou n’est pas connue (réinstallée ?) : saisis de nouveau le mot de passe SSH dans les options. {error}"
     },
     "ssh_cannot_connect": {
       "message": "Impossible de joindre la machine en SSH : {error}"

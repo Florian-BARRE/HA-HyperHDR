@@ -19,7 +19,7 @@ CONF_NAME_PREFIX: Final = "name_prefix"
 CONF_SSH_USERNAME: Final = "ssh_username"
 CONF_SSH_PASSWORD: Final = "ssh_password"
 CONF_SSH_PORT: Final = "ssh_port"
-#: The machine's SSH host key, learnt when SSH is set up and checked afterwards.
+#: The machine's SSH host key, accepted by the user when SSH is set up and checked afterwards.
 CONF_SSH_HOST_KEY: Final = "ssh_host_key"
 #: Set on entries that kept a token (0.1.0b2 and before), until they connect again.
 CONF_LEGACY_TOKEN: Final = "legacy_token"

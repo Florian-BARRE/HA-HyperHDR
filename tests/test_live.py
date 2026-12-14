@@ -375,13 +375,13 @@ async def test_server_with_its_own_password(hass: HomeAssistant) -> None:
 @pytest.mark.skipif(os.environ.get("SSH_TEST_HOST") is None, reason="SSH_TEST_HOST is not set")
 async def test_power_off_button(hass: HomeAssistant) -> None:
     """The Power off button, over a real SSH server (scripts/ssh-test-host.sh)."""
-    from custom_components.ha_hyperhdr.ssh import check
+    from custom_components.ha_hyperhdr.ssh import read_host_key
 
     user = os.environ.get("SSH_TEST_USER", "hhpi")
     password = os.environ.get("SSH_TEST_PASSWORD", "hh-pass-1234")
     port = int(os.environ.get("SSH_TEST_PORT", "2222"))
     log = os.environ.get("SSH_TEST_LOG", "/tmp/hh-systemctl.log")
-    key = await check(LIVE_HOST, port, user, password)
+    key = await read_host_key(LIVE_HOST, port)
     result = await validate(hass, LIVE_HOST, LIVE_PORT, None)
     entry = MockConfigEntry(
         domain=DOMAIN,

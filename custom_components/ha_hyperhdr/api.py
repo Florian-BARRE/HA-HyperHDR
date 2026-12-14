@@ -24,6 +24,9 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_PORT = 8090
 DEFAULT_TIMEOUT = 10.0
+#: Far above what HyperHDR sends (schema and backup: well under 1 MB); a larger
+#: message closes the connection instead of filling the memory.
+MAX_MESSAGE_SIZE = 16 * 1024 * 1024
 
 #: Subscriptions that keep an instance's state up to date.
 STATE_SUBSCRIPTIONS = [
@@ -114,7 +117,10 @@ class HyperHDRClient:
         """Opens the connection, logs in with the password if any, selects the instance."""
         try:
             self._ws = await self._session.ws_connect(
-                self.url, heartbeat=30, max_msg_size=0, timeout=aiohttp.ClientWSTimeout(ws_close=5)
+                self.url,
+                heartbeat=30,
+                max_msg_size=MAX_MESSAGE_SIZE,
+                timeout=aiohttp.ClientWSTimeout(ws_close=5),
             )
         except (aiohttp.ClientError, OSError, TimeoutError) as err:
             raise HyperHDRConnectionError(f"Cannot connect to {self.url}: {err}") from err

@@ -15,7 +15,9 @@ from custom_components.ha_hyperhdr.ssh import (
     SSHHostKeyError,
     SSHSudoError,
     check,
+    fingerprint,
     power,
+    read_host_key,
 )
 
 pytestmark = pytest.mark.usefixtures("socket_enabled")
@@ -30,8 +32,10 @@ class FakeMachine:
 
     sudo_needs_password: bool = True
     user_may_sudo: bool = True
+    drops_on_check: bool = False
     commands: list[str] = field(default_factory=list)
     sudo_inputs: list[str] = field(default_factory=list)
+    logins: list[str] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -47,6 +51,7 @@ async def machine():
             return True
 
         def validate_password(self, username: str, password: str) -> bool:
+            state.logins.append(password)
             return username == USER and password == PASSWORD
 
     async def handle(process: asyncssh.SSHServerProcess) -> None:
@@ -68,7 +73,7 @@ async def machine():
             process.exit(1)
             return
         target = command[len(prefix) :]
-        if target in ("systemctl poweroff", "systemctl reboot"):
+        if target in ("systemctl poweroff", "systemctl reboot") or state.drops_on_check:
             # The machine goes down: the connection drops without an exit status.
             process.channel.get_connection().abort()
             return
@@ -83,12 +88,33 @@ async def machine():
     await server.wait_closed()
 
 
-async def test_check_learns_the_host_key(machine) -> None:
-    key = await check("127.0.0.1", machine.port, USER, PASSWORD)
-    assert key == machine.public_key
+async def test_host_key_is_read_before_any_login(machine) -> None:
+    assert await read_host_key("127.0.0.1", machine.port) == machine.public_key
+    assert machine.logins == []
+    assert fingerprint(machine.public_key).startswith("SHA256:")
+
+
+@pytest.mark.parametrize("host_key", [None, "", "not a key"])
+async def test_no_password_without_a_host_key(machine, host_key: str | None) -> None:
+    with pytest.raises(SSHHostKeyError):
+        await power("poweroff", "127.0.0.1", machine.port, USER, PASSWORD, host_key)
+    with pytest.raises(SSHHostKeyError):
+        await check("127.0.0.1", machine.port, USER, PASSWORD, host_key)
+    assert machine.logins == []
+
+
+async def test_check(machine) -> None:
+    await check("127.0.0.1", machine.port, USER, PASSWORD, machine.public_key)
     # A harmless command, with the password handed to sudo.
     assert machine.commands == ["sudo -S -p '' true"]
     assert machine.sudo_inputs == [PASSWORD + "\n"]
+
+
+async def test_check_needs_the_command_to_end(machine) -> None:
+    """Dropped without an exit status: only a power off may end like that."""
+    machine.drops_on_check = True
+    with pytest.raises(SSHConnectionError):
+        await check("127.0.0.1", machine.port, USER, PASSWORD, machine.public_key)
 
 
 async def test_power_off(machine) -> None:
@@ -110,13 +136,13 @@ async def test_sudo_without_password(machine) -> None:
 
 async def test_wrong_password(machine) -> None:
     with pytest.raises(SSHAuthError):
-        await check("127.0.0.1", machine.port, USER, "wrong")
+        await check("127.0.0.1", machine.port, USER, "wrong", machine.public_key)
 
 
 async def test_user_without_sudo(machine) -> None:
     machine.user_may_sudo = False
     with pytest.raises(SSHSudoError, match="sudoers"):
-        await check("127.0.0.1", machine.port, USER, PASSWORD)
+        await check("127.0.0.1", machine.port, USER, PASSWORD, machine.public_key)
     with pytest.raises(SSHSudoError):
         await power("poweroff", "127.0.0.1", machine.port, USER, PASSWORD, machine.public_key)
 
@@ -126,12 +152,13 @@ async def test_other_host_key_is_refused(machine) -> None:
     with pytest.raises(SSHHostKeyError):
         await power("poweroff", "127.0.0.1", machine.port, USER, PASSWORD, other)
     assert machine.commands == []
+    assert machine.logins == []
 
 
 async def test_machine_off() -> None:
     # Nothing listens there: the machine is off.
     with pytest.raises(SSHConnectionError):
-        await asyncio.wait_for(check("127.0.0.1", 1, USER, PASSWORD), 15)
+        await asyncio.wait_for(read_host_key("127.0.0.1", 1), 15)
 
 
 # ---------------------------------------------------------------- real OpenSSH
@@ -157,8 +184,9 @@ def _asked() -> list[str]:
 async def test_real_openssh_and_sudo_with_password() -> None:
     """A real sshd and a real sudo that asks for the user's password."""
     _reset_log()
-    key = await check(LIVE_SSH, LIVE_PORT, LIVE_USER, LIVE_PASSWORD)
-    assert key.startswith("ssh-")
+    key = await read_host_key(LIVE_SSH, LIVE_PORT)
+    assert key.startswith(("ssh-", "ecdsa-"))
+    await check(LIVE_SSH, LIVE_PORT, LIVE_USER, LIVE_PASSWORD, key)
     await power("poweroff", LIVE_SSH, LIVE_PORT, LIVE_USER, LIVE_PASSWORD, key)
     assert _asked() == ["poweroff"]
     await power("reboot", LIVE_SSH, LIVE_PORT, LIVE_USER, LIVE_PASSWORD, key)
@@ -167,5 +195,6 @@ async def test_real_openssh_and_sudo_with_password() -> None:
 
 @live_ssh
 async def test_real_openssh_wrong_password() -> None:
+    key = await read_host_key(LIVE_SSH, LIVE_PORT)
     with pytest.raises(SSHAuthError):
-        await check(LIVE_SSH, LIVE_PORT, LIVE_USER, "wrong-password")
+        await check(LIVE_SSH, LIVE_PORT, LIVE_USER, "wrong-password", key)

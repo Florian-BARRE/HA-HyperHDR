@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 
 from .api import HyperHDRCommandError, HyperHDRError
 from .const import CONF_INSTANCE, DOMAIN
@@ -50,6 +51,8 @@ async def _run(coro: Any) -> Any:
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
+    """For administrators only: HyperHDR's configuration holds credentials (MQTT, LED devices)."""
+
     async def get_config(call: ServiceCall) -> ServiceResponse:
         hub = _hub(hass, call)
         client = await _run(_client(hub, call))
@@ -65,16 +68,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
         assert hub.primary is not None
         return {"backup": await _run(hub.primary.client.backup())}
 
-    hass.services.async_register(
-        DOMAIN, "get_config", get_config, schema=vol.Schema(_BASE), supports_response=SupportsResponse.ONLY
+    async_register_admin_service(
+        hass, DOMAIN, "get_config", get_config, schema=vol.Schema(_BASE), supports_response=SupportsResponse.ONLY
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         "set_config",
         set_config,
         schema=vol.Schema({**_BASE, vol.Required(ATTR_CONFIG): dict}),
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         "backup",
         backup,

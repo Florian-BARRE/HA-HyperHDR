@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- `get_config`, `set_config` and `backup` are for Home Assistant's
+  administrators (and automations): HyperHDR's configuration holds credentials.
+- A known HyperHDR announced at another address is no longer followed by itself:
+  the integration asks, as its password is sent there.
+- SSH: the password is sent only to a machine whose key you accepted. The key is
+  shown when SSH is set up and when it changes; saving other options no longer
+  logs in, and without a known key nothing is sent.
+
+### Fixed
+
+- SSH options: a connection dropped during the check no longer counts as a
+  success (it still does for a power off, which ends that way).
+- A message over 16 MB closes the connection to HyperHDR instead of filling
+  Home Assistant's memory.
+
 ## [0.1.0] - 2026-10-21
 
 First release, after seven betas tested against a real HyperHDR 22 and a
