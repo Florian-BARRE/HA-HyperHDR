@@ -11,19 +11,24 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: auto-release
   cancel-in-progress: false
 
 jobs:
-  release:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      due: ${{ steps.version.outputs.due }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          fetch-depth: 0
+          persist-credentials: false
       - name: Find the version to release
         id: version
         env:
@@ -43,41 +48,61 @@ jobs:
           else
             echo "due=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: astral-sh/setup-uv@v7
-        if: steps.version.outputs.due == 'true'
+
+  # Runs third-party packages: without the right to write to the repository.
+  check:
+    needs: version
+    if: needs.version.outputs.due == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - name: Check
-        if: steps.version.outputs.due == 'true'
         run: |
           uv venv -p 3.14 .venv
           uv pip install -p .venv -r requirements_test.txt
           .venv/bin/ruff check .
           .venv/bin/ruff format --check .
           .venv/bin/pytest -q
+
+  # The only job that may write: nothing but this repository's files, git and gh.
+  release:
+    needs: [version, check]
+    if: needs.version.outputs.due == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Release notes from the changelog
-        if: steps.version.outputs.due == 'true'
         run: |
-          version="${{ steps.version.outputs.version }}"
-          awk -v version="${version}" '
+          awk -v version="${VERSION}" '
             $0 ~ "^## \\[" version "\\]" { found = 1; next }
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then
-            echo "CHANGELOG.md has no entry for ${version}" >&2
+            echo "CHANGELOG.md has no entry for ${VERSION}" >&2
             exit 1
           fi
       - name: Build the archive HACS installs
-        if: steps.version.outputs.due == 'true'
         run: cd custom_components/ha_hyperhdr && zip -qr "$GITHUB_WORKSPACE/ha_hyperhdr.zip" . -x '__pycache__/*'
       - name: Create the release
-        if: steps.version.outputs.due == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           flags=()
-          if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
-          gh release create "${{ steps.version.outputs.tag }}" ha_hyperhdr.zip \
+          if [ "${PRERELEASE}" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "${TAG}" ha_hyperhdr.zip \
             --target "${GITHUB_SHA}" \
-            --title "${{ steps.version.outputs.tag }}" \
+            --title "${TAG}" \
             --notes-file notes.md \
             "${flags[@]}"

@@ -6,15 +6,22 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   HYPERHDR_VERSION: "22.0.0"
+  # Of the Linux x86_64 archive: change it with the version.
+  HYPERHDR_SHA256: 43fa575d9a920c112628cb674266298b48d09c6740eb57bf6a8cd06e13202344
 
 jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - name: Python and dependencies
         run: |
           uv venv -p 3.14 .venv
@@ -25,8 +32,9 @@ jobs:
           .venv/bin/ruff format --check .
       - name: Start a real HyperHDR
         run: |
-          curl -sSL -o hyperhdr.tar.gz \
+          curl -fsSL -o hyperhdr.tar.gz \
             "https://github.com/awawa-dev/HyperHDR/releases/download/v${HYPERHDR_VERSION}.0/HyperHDR-${HYPERHDR_VERSION}-Linux-x86_64.tar.gz"
+          echo "${HYPERHDR_SHA256}  hyperhdr.tar.gz" | sha256sum --check
           mkdir -p hyperhdr && tar -xzf hyperhdr.tar.gz -C hyperhdr
           scripts/hyperhdr.sh start
       - name: Fake HyperHDR host over SSH (real sshd and sudo, systemctl only writes down)

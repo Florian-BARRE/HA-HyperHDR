@@ -9,3 +9,7 @@ venv/
 htmlcov/
 config/
 .DS_Store
+# HyperHDR of the end-to-end tests (CONTRIBUTING.md).
+/hyperhdr/
+/hyperhdr.log
+/data/
