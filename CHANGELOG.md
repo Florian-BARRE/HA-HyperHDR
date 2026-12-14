@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- Diagnostics no longer hold the SSH user and password of the machine, nor the
+  Home Assistant token and Philips Hue client key of HyperHDR's LED device.
+  If you shared a diagnostics file, change the machine's password, and revoke
+  that token and key if HyperHDR uses them.
+
 ## [0.1.0] - 2026-10-21
 
 First release, after seven betas tested against a real HyperHDR 22 and a
